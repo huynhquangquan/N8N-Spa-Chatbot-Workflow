@@ -1,0 +1,1142 @@
+{
+  "name": "AI email assistant: Prioritize Gmail with ChatGPT summaries and Slack digests",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {}
+      },
+      "id": "65338d76-6648-4e23-971d-8ad774371e0e",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "position": [
+        -1600,
+        320
+      ],
+      "typeVersion": 1.2,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Omfknj8AlB7gK5Et",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1ec24de2-2e64-4386-aa00-62603a63aef5",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "leftValue": "=={{ $('Code').item.json.urgency }}",
+              "rightValue": "Cao"
+            },
+            {
+              "id": "0ed8beae-9ef7-46b7-9aca-5cd83412bceb",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "leftValue": "=={{ $('Code').item.json.urgency }}",
+              "rightValue": "Trung bình"
+            }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "7d31b6fb-a8e2-44f7-9305-505838dacadf",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        -368,
+        480
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  let raw = item.json.response || \"\";\n\n  // 👉 lấy JSON block\n  const match = raw.match(/\\{[\\s\\S]*/);\n\n  if (!match) return { json: { error: \"No JSON found\" } };\n\n  let text = match[0];\n\n  // fix thiếu }\n  const open = (text.match(/{/g) || []).length;\n  const close = (text.match(/}/g) || []).length;\n  if (open > close) {\n    text += \"}\".repeat(open - close);\n  }\n\n  try {\n    const parsed = JSON.parse(text);\n    return { json: parsed };\n  } catch (e) {\n    return { json: { error: \"Still invalid\", raw: text } };\n  }\n});"
+      },
+      "id": "06ca163e-1f0b-4449-8026-9113fea5a4f4",
+      "name": "Code",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -736,
+        480
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 19
+            }
+          ]
+        }
+      },
+      "id": "f13eb8e6-1414-43ff-9018-9e79ab00c5ca",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "position": [
+        -1088,
+        832
+      ],
+      "typeVersion": 1.2
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY",
+          "mode": "list",
+          "cachedResultName": "n8n",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit#gid=0"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "Status",
+              "lookupValue": "Chưa xử lý"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ee8a0075-fb26-4750-b00a-10004342b554",
+      "name": "Get row(s) in sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        -864,
+        832
+      ],
+      "typeVersion": 4.6,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wDJDapqZVSZAzaDF",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function parseDate(timestamp) {\n  if (!timestamp) return null;\n\n  let d;\n\n  if (timestamp.includes('T')) {\n    d = new Date(timestamp);\n  } else {\n    const parts = timestamp.split(' ');\n    if (parts.length < 2) return null;\n\n    const [datePart, timePart] = parts;\n    const [day, month, year] = datePart.split('/');\n    const iso = `${year}-${month}-${day}T${timePart}`;\n    d = new Date(iso);\n  }\n\n  if (isNaN(d)) return null;\n\n  // convert về giờ VN\n  d.setHours(d.getHours() + 7);\n\n  return d;\n}\n\nconst yesterday = new Date();\nyesterday.setDate(yesterday.getDate());\nyesterday.setHours(0,0,0,0);\n\nconst targetDate = yesterday.toLocaleDateString(\"sv-SE\");\n\nreturn items.filter(item => {\n  const dateObj = parseDate(item.json.Timestamp);\n  if (!dateObj) return false;\n\n  const rowDate = dateObj.toLocaleDateString(\"sv-SE\");\n  const urgency = (item.json.Urgency || \"\").toLowerCase();\n\n  return (\n    rowDate === targetDate &&\n    (urgency.includes(\"cao\") || urgency.includes(\"trung\"))\n  );\n});"
+      },
+      "id": "688fa9ca-5072-48c1-9e56-940e745682ee",
+      "name": "Code1",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -640,
+        832
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const yesterday = new Date();\nyesterday.setDate(yesterday.getDate() - 1);\nyesterday.setHours(0,0,0,0);\nlet text = `📊 BÁO CÁO NGÀY ${yesterday.toLocaleDateString(\"sv-SE\")} \\n\\n`;\n\nif (items.length === 0) {\n  text += \"Không có case quan trọng hôm nay.\";\n} else {\n  items.forEach((item) => {\n    text += `Case: ${$input.first().json[\"Message ID\"]} - ${item.json.Contact}\\n`\n    text += `${item.json.Summary}\\n`;\n    text += `- Mức độ: ${item.json.Urgency}\\n`;\n    text += `- Phân loại: ${item.json.Category}\\n\\n`;\n  });\n}\n\nreturn [{ json: { text } }];"
+      },
+      "id": "fd044df3-e264-4bc7-b853-4c53df329fa0",
+      "name": "Code2",
+      "type": "n8n-nodes-base.code",
+      "position": [
+        -416,
+        832
+      ],
+      "typeVersion": 2
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "guildId": {
+          "__rl": true,
+          "value": "1326472463856566273",
+          "mode": "list",
+          "cachedResultName": "sanka.'s server",
+          "cachedResultUrl": "https://discord.com/channels/1326472463856566273"
+        },
+        "channelId": {
+          "__rl": true,
+          "value": "1326472464339046454",
+          "mode": "list",
+          "cachedResultName": "general",
+          "cachedResultUrl": "https://discord.com/channels/1326472463856566273/1326472464339046454"
+        },
+        "content": "={{ $json.text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        -176,
+        832
+      ],
+      "id": "f4d72f1a-61a2-4782-8320-0bba232aea20",
+      "name": "Send a message",
+      "webhookId": "caf20f00-d542-4d33-aca0-2b1c45847f41",
+      "credentials": {
+        "discordBotApi": {
+          "id": "L75U2okTQDqtsxEG",
+          "name": "Discord Bot account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "=={{ $('Code').item.json.category }}",
+                    "rightValue": "Compliment",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "34a09e60-db59-400d-8e19-3d915d9ff06f"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "7f84794e-d3a2-4201-8790-139081e00468",
+                    "leftValue": "=={{ $('Code').item.json.category }}",
+                    "rightValue": "Complain",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "14ce5f84-8832-41e1-a655-c1e004a90143",
+                    "leftValue": "=={{ $('Code').item.json.category }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEmpty",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        336,
+        416
+      ],
+      "id": "1db36db1-1ef5-4747-81a5-671c805f7bcf",
+      "name": "Switch Reply",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Gmail Trigger').item.json.From }}",
+        "subject": "Cảm ơn bạn đã tin tưởng Spa! 🌸",
+        "emailType": "text",
+        "message": "=Kính gửi {{ $('Gmail Trigger').item.json.FromName || 'Quý khách' }},  \nSpa rất cảm ơn lời đánh giá tốt đẹp của bạn ❤️ Chúng tôi đã ghi nhận và sẽ ưu tiên xử lý.  \nTrân trọng, \nĐội ngũ Spa",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        272
+      ],
+      "id": "ce38b887-b35e-497a-8efe-18116047e212",
+      "name": "Output 1: Reply to compliment mail",
+      "webhookId": "85cc6d7a-b38c-47f3-9a0c-36f6b7893f26",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Omfknj8AlB7gK5Et",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Gmail Trigger').item.json.From }}",
+        "subject": "Xin lỗi vì sự bất tiện – Chúng tôi đang xử lý ngay",
+        "emailType": "text",
+        "message": "==Kính gửi {{ $('Gmail Trigger').item.json.FromName || 'Quý khách' }},\n\nSpa chân thành xin lỗi vì sự bất tiện gây ra 😔\nChúng tôi đã ghi nhận khiếu nại và sẽ xử lý trong vòng 1-2 ngày tới.\nNhân viên sẽ liên hệ trực tiếp với bạn sớm nhất.\n\nTrân trọng cảm ơn sự thông cảm,\nĐội ngũ Spa",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        432
+      ],
+      "id": "b7a42a8a-d6c9-4bb4-8025-04641cc186ed",
+      "name": "Output 2: Reply to Complaining mails",
+      "webhookId": "cc08bf94-2e94-4ed4-9a7b-9e99f65638aa",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Omfknj8AlB7gK5Et",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Gmail Trigger').item.json.From }}",
+        "subject": "Đã nhận thông tin – Chúng tôi sẽ phản hồi sớm",
+        "emailType": "text",
+        "message": "=Chúng tôi đã ghi nhận và sẽ xử lý trong thời gian sớm nhất.",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        608
+      ],
+      "id": "0952f484-3bee-417b-8184-13fb94878fb7",
+      "name": "Output 3: Reply to other mails",
+      "webhookId": "1425c31f-c537-4b6d-9680-3376355d621a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "Omfknj8AlB7gK5Et",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "guildId": {
+          "__rl": true,
+          "value": "1326472463856566273",
+          "mode": "list",
+          "cachedResultName": "sanka.'s server",
+          "cachedResultUrl": "https://discord.com/channels/1326472463856566273"
+        },
+        "channelId": {
+          "__rl": true,
+          "value": "1326472464339046454",
+          "mode": "list",
+          "cachedResultName": "general",
+          "cachedResultUrl": "https://discord.com/channels/1326472463856566273/1326472464339046454"
+        },
+        "content": "=📬 *Có liên hệ quan trọng*  \n*Tóm tắt:* {{ $('Code').item.json.summary }} \n*Mức độ ưu tiên:*  {{ $('Code').item.json.urgency }} \n📥 Từ: {{ $('Gmail Trigger').item.json.From }}\nID: {{ $('Code in JavaScript').item.json.message_id }}\n\nGõ: **!done {{ $('Code in JavaScript').item.json.message_id }}** để mark đã xử lý",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        -176,
+        464
+      ],
+      "id": "ec97bc03-5979-4509-a2a3-6a917481dfaf",
+      "name": "Send notification to manager",
+      "webhookId": "dbec3268-e4c1-4983-8122-92d5beeafbad",
+      "credentials": {
+        "discordBotApi": {
+          "id": "C9Zls8NX4AAegjsQ",
+          "name": "Discord Bot account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "/discord-done",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -816,
+        256
+      ],
+      "id": "94418825-d548-4617-9619-a84a4dfc2be6",
+      "name": "Webhook",
+      "webhookId": "d82bc07e-76fb-43e3-85fe-34a42d1343c3",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY",
+          "mode": "list",
+          "cachedResultName": "n8n",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "Đã xử lý",
+            "Message ID": "={{$json.body.message_id}}"
+          },
+          "matchingColumns": [
+            "Message ID"
+          ],
+          "schema": [
+            {
+              "id": "Message ID",
+              "displayName": "Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Subject",
+              "displayName": "Subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Suggestion",
+              "displayName": "Suggestion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Contact",
+              "displayName": "Contact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -448,
+        256
+      ],
+      "id": "ed62ae30-6278-4650-bc03-f73807e7a9ec",
+      "name": "Update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wDJDapqZVSZAzaDF",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:11434/api/generate",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "llama3"
+            },
+            {
+              "name": "prompt",
+              "value": "={{ $json.prompt }}"
+            },
+            {
+              "name": "stream",
+              "value": "={{ false }}"
+            },
+            {
+              "name": "temperature",
+              "value": "0.3"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -896,
+        496
+      ],
+      "id": "698cecce-8f21-488d-b851-a02e42133f0f",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY",
+          "mode": "list",
+          "cachedResultName": "n8n",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "data",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Summary": "={{$json.summary}}",
+            "Urgency": "={{$json.urgency}}",
+            "Category": "={{$json.category}}",
+            "Timestamp": "={{$('Generate Prompt').item.json.timestamp}}",
+            "Suggestion": "={{$json.suggestion}}",
+            "Status": "Chưa xử lý",
+            "Source": "={{$('Generate Prompt').item.json.source}}",
+            "Subject": "={{$('Generate Prompt').item.json.subject}}",
+            "Contact": "={{$('Generate Prompt').item.json.contact}}",
+            "Message ID": "={{$('Generate Prompt').item.json.message_id}}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Message ID",
+              "displayName": "Message ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Timestamp",
+              "displayName": "Timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Category",
+              "displayName": "Category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Source",
+              "displayName": "Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Subject",
+              "displayName": "Subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Summary",
+              "displayName": "Summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Suggestion",
+              "displayName": "Suggestion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Contact",
+              "displayName": "Contact",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5409ea66-7525-4e97-8cc3-14f6146b860f",
+      "name": "Append data",
+      "type": "n8n-nodes-base.googleSheets",
+      "position": [
+        -576,
+        480
+      ],
+      "typeVersion": 4.6,
+      "retryOnFail": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "wDJDapqZVSZAzaDF",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => {\n  if (!item.json.snippet || !item.json.internalDate) return null;\n\n  return {\n    json: {\n      source: \"gmail\",\n      contact: item.json.From,\n      subject: item.json.Subject,\n      content: item.json.snippet,\n      timestamp: new Date(Number(item.json.internalDate)).toISOString(),\n      message_id: `G${item.json.id}`\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1440,
+        304
+      ],
+      "id": "53e70f85-8a8d-4194-b0b5-7a61557d0d65",
+      "name": "Code in JavaScript",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const random = Math.floor(Math.random() * 1000);\n\nfunction parseDate(timestamp) {\n  if (!timestamp) return null;\n\n  let d;\n\n  if (timestamp.includes('T')) {\n    d = new Date(timestamp);\n  } else {\n    const parts = timestamp.split(' ');\n    if (parts.length < 2) return null;\n\n    const [datePart, timePart] = parts;\n    const [day, month, year] = datePart.split('/');\n    const iso = `${year}-${month}-${day}T${timePart}`;\n    d = new Date(iso);\n  }\n\n  if (isNaN(d)) return null;\n\n  return d;\n}\n\nreturn items\n  .map(item => {\n    const subject = (item.json.content || item.json[\"Bạn đang thắc mắc về vấn đề ?\"] || \"\").trim();\n    const rawTimestamp = item.json[\"Dấu thời gian\"];\n    const contact = item.json[\"Số điện thoại\"];\n    const content = item.json[\"Yêu cầu phản hồi\"];\n\n    const dateObj = parseDate(rawTimestamp);\n\n    if (!content || !dateObj) return null;\n\n    return {\n      json: {\n        source: \"form\",\n        content,\n        contact,\n        subject,\n        timestamp: dateObj.toISOString(),\n        message_id: `F${random}`\n      }\n    };\n  })\n  .filter(item => item !== null);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1408,
+        528
+      ],
+      "id": "d5e0bac3-b081-410a-a149-fad511da780d",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1ec24de2-2e64-4386-aa00-62603a63aef5",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              },
+              "leftValue": "=={{$('Code in JavaScript').item.json.source}}",
+              "rightValue": "gmail"
+            }
+          ],
+          "combinator": "or"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "56faaa1c-857d-4567-9031-f88aca158778",
+      "name": "If1",
+      "type": "n8n-nodes-base.if",
+      "position": [
+        48,
+        464
+      ],
+      "typeVersion": 2.2
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY",
+          "mode": "list",
+          "cachedResultName": "n8n",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 321517707,
+          "mode": "list",
+          "cachedResultName": "contact",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1mkcCKyY9ft2EQkJmtd0bFdRjVsPmwXnBs4ue_0xG8kY/edit#gid=321517707"
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1648,
+        528
+      ],
+      "id": "8cdb933d-04dd-4ce6-9f3e-080ed5998a28",
+      "name": "Google Sheets Trigger",
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "7V9BALFU08tpCJ3l",
+          "name": "Google Sheets Trigger account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -1184,
+        496
+      ],
+      "id": "42510c71-dd80-4dc3-8450-4b3653a7bce1",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return {\n  json: {\n    prompt: `You are an AI assistant that extracts useful information from emails.\n\nYour task is to ANALYZE the email and return structured data.\n\nGuidelines:\n- Always base your answer on the actual content\n- Do not leave fields empty unless truly no information is available\n- Keep the answer concise and meaningful\n\nReturn ONLY a valid JSON object (no explanation, no markdown):\n\n{\n  \"summary\": \"short summary of the email\",\n  \"urgency\": \"Cao | Trung bình | Thấp\",\n  \"category\": \"Compliment | Complain | Schedule | Product | Other\",\n  \"suggestion\": \"helpful suggested response or action\"\n}\n\nSource: ${$json.source}\nContact: ${$json.contact}\nSubject: ${$json.subject}\nContent: ${$json.content}\n\nIf you do not follow the rules, the output is INVALID.`,\n    timestamp: $json.timestamp,\n    message_id: $json.message_id,\n    source: $json.source,\n    subject: $json.subject,\n    contact: $json.contact\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1056,
+        512
+      ],
+      "id": "bb40ea06-903d-46d4-9a3b-47d68d57e43c",
+      "name": "Generate Prompt"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send notification to manager",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "Append data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code1": {
+      "main": [
+        [
+          {
+            "node": "Code2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code2": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "Code1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch Reply": {
+      "main": [
+        [
+          {
+            "node": "Output 1: Reply to compliment mail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Output 2: Reply to Complaining mails",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Output 3: Reply to other mails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Output 1: Reply to compliment mail": {
+      "main": [
+        []
+      ]
+    },
+    "Output 2: Reply to Complaining mails": {
+      "main": [
+        []
+      ]
+    },
+    "Output 3: Reply to other mails": {
+      "main": [
+        []
+      ]
+    },
+    "Send notification to manager": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append data": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        []
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Switch Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Generate Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Prompt": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "cef9c686-b45a-4ee4-a332-3e6d1e18aeb4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "52866d69a4698e7c67408ee4e3fa16afa055be5536d623502b1350d84e277251"
+  },
+  "id": "nsDBEcfd7I7ffSnh",
+  "tags": []
+}
